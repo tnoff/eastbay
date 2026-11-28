@@ -18,5 +18,4 @@ services:
       - ./app.py:/opt/web/app.py
       - ./templates:/opt/web/templates
       - ./staticfiles:/opt/web/staticfiles
-      - ./logs:/var/log/website
     restart: unless-stopped

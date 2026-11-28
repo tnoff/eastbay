@@ -1,3 +1,4 @@
+import logging
 import os
 import unittest
 from unittest.mock import patch, MagicMock
@@ -384,6 +385,64 @@ class SmokeTestEmailTestCase(unittest.TestCase):
     def test_header_absent_when_unset(self):
         app.config['SMOKE_TEST_EMAIL'] = None
         self.assertNotIn('X-Smoke-Test-Email', self.client.get('/health').headers)
+
+
+class LoggingTestCase(unittest.TestCase):
+    """The app's own INFO logs must be emitted, and the OpenTelemetry handler must survive
+
+    logging.basicConfig was a silent no-op here because setup_otel had already given the root logger a
+    handler, so for a long time the root level was WARNING and every logger.info was dropped."""
+
+    def setUp(self):
+        app.config['TESTING'] = True
+        app.config['WTF_CSRF_ENABLED'] = False
+        app.config['EMAIL_ENABLED'] = False
+        self.client = app.test_client()
+
+    def test_info_is_enabled_on_the_app_logger(self):
+        self.assertTrue(logging.getLogger('app').isEnabledFor(logging.INFO))
+        self.assertLessEqual(logging.getLogger().level, logging.INFO)
+
+    def test_stdout_handler_and_otel_handler_are_both_on_the_root_logger(self):
+        from opentelemetry.instrumentation.logging.handler import LoggingHandler
+        handlers = logging.getLogger().handlers
+        self.assertTrue(any(type(h) is logging.StreamHandler for h in handlers), handlers)
+        self.assertTrue(any(isinstance(h, LoggingHandler) for h in handlers), handlers)
+
+    def test_there_is_no_file_handler(self):
+        self.assertFalse(any(isinstance(h, logging.FileHandler) for h in logging.getLogger().handlers))
+
+    def _submit(self, email):
+        return self.client.post('/send_message/', data={
+            'name': 'Visitor Name', 'email': email, 'phone_number': '(201) 555-0123',
+            'message': 'Private message body'})
+
+    def test_smoke_submission_logs_that_no_email_was_sent(self):
+        app.config['SMOKE_TEST_EMAIL'] = 'smoke-test@example.com'
+        try:
+            with self.assertLogs('app', level='INFO') as logs:
+                self._submit('smoke-test@example.com')
+        finally:
+            app.config['SMOKE_TEST_EMAIL'] = None
+        self.assertIn('Smoke test submission accepted, no email sent', '\n'.join(logs.output))
+
+    def test_no_password_branch_never_logs_contents_outside_debug(self):
+        app.config['DEBUG'] = False
+        with self.assertLogs('app', level='DEBUG') as logs:
+            self._submit('visitor@example.com')
+        text = '\n'.join(logs.output)
+        self.assertIn('Email sending is off', text)
+        for secret in ('Private message body', '555-0123', 'Visitor Name', 'visitor@example.com'):
+            self.assertNotIn(secret, text)
+
+    def test_no_password_branch_logs_contents_in_debug_mode(self):
+        app.config['DEBUG'] = True
+        try:
+            with self.assertLogs('app', level='DEBUG') as logs:
+                self._submit('visitor@example.com')
+        finally:
+            app.config['DEBUG'] = False
+        self.assertIn('Private message body', '\n'.join(logs.output))
 
 
 if __name__ == '__main__':
