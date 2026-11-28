@@ -5,6 +5,12 @@ All notable changes to the Eastbay website will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.5] - 2026-11-28
+
+### Changed
+
+- Fix logging: the root logger stayed at WARNING and had only the OpenTelemetry handler, because `logging.basicConfig` does nothing once a handler exists, so every `logger.info` (including "Email sent successfully") was dropped and only WARNING and above reached Loki. `setup_logging` now sets INFO (DEBUG in debug mode) and adds the stdout handler, keeping the OTel handler. The rotating log file, which was never written, and `LOG_FILE` are removed. The no-password branch logs the submitted contents only in debug mode.
+
 ## [0.0.4] - 2026-11-28
 
 ### Changed
