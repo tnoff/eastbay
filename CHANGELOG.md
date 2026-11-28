@@ -5,6 +5,12 @@ All notable changes to the Eastbay website will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.4] - 2026-11-28
+
+### Changed
+
+- Add a smoke test (`smoke/site_smoke.py`, in the image as `site-smoke`) and a public probe workflow (`smoke-public.yml`, every 15 minutes, plus a certificate check). A new `SMOKE_TEST_EMAIL` setting makes the contact form accept a submission from that one address without sending an email, and announce it in an `X-Smoke-Test-Email` header; the smoke test posts the form only after it sees the header. Optional `--smtp-auth` logs in to the mail server without sending.
+
 ## [0.0.3] - 2026-10-20
 
 ### Changed
