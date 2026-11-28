@@ -1,6 +1,5 @@
 import os
 import logging
-import logging.handlers
 from datetime import datetime
 from flask import Flask, render_template, request, redirect, url_for
 from flask_wtf import FlaskForm, CSRFProtect
@@ -97,16 +96,6 @@ class Config:
     # Phone number settings
     PHONENUMBER_DEFAULT_REGION = 'US'
 
-    # Logging
-    LOG_FILE = os.environ.get('LOG_FILE', None)
-    if LOG_FILE is None:
-        if os.path.exists(SECRET_KEY_FILE):
-            LOG_FILE = 'website.log'
-        elif os.path.exists('/var/log/website'):
-            LOG_FILE = '/var/log/website/website.log'
-        else:
-            LOG_FILE = 'website.log'  # Fallback to current directory
-
 # Initialize Flask app
 app = Flask(__name__, static_folder='staticfiles', static_url_path='/static')
 app.config.from_object(Config)
@@ -117,20 +106,25 @@ csrf = CSRFProtect(app)
 # Setup OpenTelemetry
 setup_otel(app)
 
+def setup_logging(app):
+    """Log to stdout at INFO (DEBUG in debug mode), next to the OpenTelemetry handler.
+
+    Not logging.basicConfig: that does nothing once the root logger has a handler, and setup_otel has
+    already added one. basicConfig was used here until 2026-11, and so the root level stayed at
+    WARNING, the stdout and file handlers were never installed, and every logger.info in this file
+    (including "Email sent successfully") was dropped: only WARNING and above reached Loki, through
+    the OpenTelemetry handler. Handlers are added directly so the order of setup_otel and this does
+    not matter, and setup_otel's handler is left in place (force=True would remove it).
+    """
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if app.config['DEBUG'] else logging.INFO)
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter(
+        '[%(asctime)s] %(levelname)s [%(name)s:%(lineno)s] %(message)s', '%Y-%m-%d %H:%M:%S'))
+    root.addHandler(handler)
+
 # Setup logging
-logging.basicConfig(
-    level=logging.DEBUG if app.config['DEBUG'] else logging.INFO,
-    format="[%(asctime)s] %(levelname)s [%(name)s:%(lineno)s] %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-    handlers=[
-        logging.StreamHandler(),
-        logging.handlers.RotatingFileHandler(
-            app.config['LOG_FILE'],
-            maxBytes=1024 * 1024 * 5,  # 5 MB
-            backupCount=5
-        )
-    ]
-)
+setup_logging(app)
 
 logger = logging.getLogger(__name__)
 
@@ -177,11 +171,14 @@ def send_email(name, email, phone_number, message):
         return
 
     if not app.config['EMAIL_ENABLED']:
-        logger.info(f"DEV MODE: Contact form submitted successfully")
-        logger.info(f"  Name: {name}")
-        logger.info(f"  Email: {email}")
-        logger.info(f"  Phone: {phone_number}")
-        logger.info(f"  Message: {message}")
+        logger.info('Email sending is off (no EMAIL_HOST_PASSWORD), contact form accepted without sending')
+        # The contents are personal data and INFO now reaches Loki, so they are logged only in debug
+        # mode, where the point is to see what a form would have sent.
+        if app.config['DEBUG']:
+            logger.debug(f'  Name: {name}')
+            logger.debug(f'  Email: {email}')
+            logger.debug(f'  Phone: {phone_number}')
+            logger.debug(f'  Message: {message}')
         return
 
     try:

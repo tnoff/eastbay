@@ -116,16 +116,17 @@ ingress-nginx in the cluster and the request volume is low. If
 traffic ever matters, the right fix is to add a `Cache-Control` header
 on `/static/`, not to add a nginx sidecar.
 
-### Logs go to file, not just stdout
+### Logging is configured by `setup_logging`, not `logging.basicConfig`
 
-Both dev and prod use a `RotatingFileHandler`:
+`setup_otel` adds an OpenTelemetry handler to the root logger first, and `logging.basicConfig` does
+nothing once the root logger has a handler. It was used here until 2026-11, and the result was a root
+level of WARNING, no stdout handler and no file, so every `logger.info` was silently dropped and only
+WARNING and above reached Loki. `setup_logging` sets the root level and adds the stdout handler
+directly, and leaves the OTel handler alone (do not use `basicConfig(force=True)`: it removes it).
+There is no log file. `TestLogging` holds this: if a change makes INFO disappear again it fails.
 
-- Dev: `website.log` in the project root
-- Prod: `/var/log/website/website.log`
-
-Rotation is 5 MB × 5 backups. The Dockerfile creates `/var/log/website`;
-the K8s manifest in `docker-apps` mounts a writable volume there.
-Don't switch to stdout-only without also stripping the file handler.
+Because INFO now reaches Loki, never log personal data from the contact form above DEBUG; the
+no-password branch of `send_email` logs the contents only in debug mode.
 
 ## Conventions
 

@@ -30,12 +30,11 @@ The app reads everything from environment variables.
 | `CONTACT_EMAIL` | yes | — | Recipient address for contact form submissions |
 | `CONTACT_NUMBER` | yes | — | Phone number displayed on the site |
 | `EMAIL_HOST_USER` | yes | — | SMTP login username (also used as the From: address) |
-| `EMAIL_HOST_PASSWORD` | no | unset | SMTP password. **Email sending is disabled if unset** — form data is logged to stdout instead. |
+| `EMAIL_HOST_PASSWORD` | no | unset | SMTP password. **Email sending is disabled if unset** — form data is logged to stdout instead (debug mode only). |
 | `SMOKE_TEST_EMAIL` | no | unset | The sender address the smoke test submits the form with. A submission from exactly this address (case and surrounding spaces ignored) gets the normal success page and **no email is sent**. Every response also carries it in an `X-Smoke-Test-Email` header. Unset turns it off. See [Smoke test](#smoke-test). |
 | `EMAIL_HOST` | no | Gmail SMTP | SMTP server hostname |
 | `EMAIL_PORT` | no | Gmail SMTP | SMTP server port |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | (sdk default) | OTel collector endpoint. The deployment manifest in `docker-apps` sets this to the in-cluster collector. |
-| `LOG_FILE` | no | (auto-detected) | Override the log file path; otherwise `website.log` in dev, `/var/log/website/website.log` in prod |
 
 ## URL routes
 
@@ -55,8 +54,12 @@ The production container's entrypoint is `startup.sh`, which runs
 
 ## Logging
 
-- Dev: `website.log` in the project root (rotating, 5 MB × 5 backups)
-- Prod: `/var/log/website/website.log` (same rotation policy)
+- Everything logs to stdout (`kubectl logs`) at INFO, DEBUG in debug mode, and, through the OpenTelemetry
+  handler, to Loki as `{service_name="eastbay"}`. There is no log file.
+- With `EMAIL_HOST_PASSWORD` unset the form is accepted without sending and the submitted name, email,
+  phone and message are logged **only in debug mode**.
+- A smoke-test submission logs `Smoke test submission accepted, no email sent`; a real one logs
+  `Email sent successfully from <address>`.
 - CSRF violations are logged at WARNING via a Flask error handler.
 
 ## Smoke test
