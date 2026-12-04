@@ -104,9 +104,9 @@ CI is GitHub Actions, calling reusable workflows from
   `bump-version.yml` (on `renovate/dev-*` PRs),
   `check-workflow-contracts.yml`. The `CI result` job aggregates them and is
   the one required check.
-- `smoke-public.yml` (every 15 minutes): runs `smoke/site_smoke.py` against
-  https://eastbaymassageandlymph.com from a GitHub runner, checks the certificate, and posts to
-  `#smoke-tests` on failure. See the Smoke test section of [README.md](README.md).
+- `smoke-public.yml` (every 15 minutes, dispatched from the cluster; its `schedule:` is a backup): runs
+  `smoke/site_smoke.py` against https://eastbaymassageandlymph.com from a GitHub runner, checks the
+  certificate, and posts to `#smoke-tests` on failure. See the Smoke test section of [README.md](README.md).
 - `release.yml` (push to `main`): `assemble-changelog.yml`, `tag.yml`,
   `docker-push-oidc.yml` (only when image-input files changed; logs in with the job's
   GitHub OIDC identity, no stored OCIR credential), then
