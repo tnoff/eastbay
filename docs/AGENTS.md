@@ -71,8 +71,8 @@ every 15 minutes; the header is what stops it when the setting is simply not dep
 `SmokeTestEmailTestCase` and `test_smoke.py` hold both.
 
 The smoke test also runs from the image in docker-apps (stdlib only, no pip) and from
-`smoke-public.yml`, so `smoke/site_smoke.py` must stay standard library only. `smoke/*` is in the
-image-input filter in `ci.yml` and `release.yml` (kept identical): a script change builds a new image.
+`smoke-public.yml`, so `smoke/site_smoke.py` must stay standard library only. `smoke/` is in the
+image-input filter in `ci.yml` and `cd.yml` (kept identical): a script change builds a new image once `VERSION` is bumped.
 A missing CSRF token is a 400 from Flask-WTF, not the 403 the app's own handler returns.
 
 ### OTel is unconditional

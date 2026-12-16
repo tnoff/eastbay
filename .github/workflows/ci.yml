@@ -1,10 +1,14 @@
 name: CI
 
-# Pull-request checks, ported from .gitlab-ci.yml's pr-check stage.
+# Pull-request checks. One file per concern (this, cd.yml, scheduled.yml), and as few jobs as readable:
+# the checks share one job, and `CI result` is the one name the branch ruleset requires. Shared logic comes from tnoff/github-workflows, SHA-pinned; Renovate's
+# github-actions manager keeps the pins current.
 
 on:
   pull_request:
 
+# One in-flight run per PR. Renovate force-pushes on rebase (rebaseWhen: behind-base-branch), and without this
+# every rebase leaves its predecessor running to completion.
 concurrency:
   group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -13,28 +17,35 @@ permissions:
   contents: read
 
 jobs:
-  # A PR that touches only catalog-info.yaml or renovate.json changes nothing any
-  # job here inspects: no source, no image input, no packaging metadata, no
-  # workflow. So all of them gate on this and CI reduces to the aggregate.
+
+  # Decides which checks a PR needs, from the files it changes. One output per group, because the groups differ:
+  # the lint hooks do not care about the Dockerfile, the image build does not care about the docs.
   #
-  # This MUST stay a job-level `if:` and never become a workflow-level
-  # `paths-ignore`. The branch ruleset requires the `CI result` context;
-  # `paths-ignore` stops the whole workflow, so that context never reports at all
-  # -- and a required check that never reports blocks the PR forever, where a
-  # SKIPPED job scores as success. The two failure modes look nothing alike.
+  #   lint       *.py, .pre-commit-config.yaml, .github/
+  #   spellcheck templates/, .spellcheck/, .github/
+  #   image      Dockerfile, requirements.txt, app.py, startup.sh, templates/, staticfiles/ or smoke/ (smoke/ is COPY'd
+  #              into the image; cd.yml carries the identical image filter)
+  #   workflows  .github/
   #
-  # Two files, named exactly, anchored. Not a prefix, not a glob, not a
-  # deny-list of "things that feel unimportant": a list that grows by feel is one
-  # somebody eventually adds a file to that did matter.
+  # This is an ALLOW-list: a path not named here runs nothing. So a new top-level directory that goes into the
+  # image must be added to `image` or its changes ship unchecked. The secret scan is not gated at all: a committed
+  # token is exactly what a docs-only PR can carry.
   #
-  # An empty or unreadable diff yields false, which runs everything.
-  metadata:
-    name: Detect metadata-only change
+  # This MUST stay a job-level `if:` on the jobs below and never become a workflow-level `paths:` filter. The
+  # branch ruleset requires the `CI result` context; `paths` stops the whole workflow, so that context never
+  # reports at all -- and a required check that never reports blocks the PR forever, where a SKIPPED job scores
+  # as success. The two failure modes look nothing alike.
+  #
+  # An empty diff runs everything. A git error fails this job (set -e), which fails `CI result`: the PR is
+  # blocked rather than quietly skipped.
+  changes:
+    name: Detect what changed
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
     outputs:
-      only: ${{ steps.filter.outputs.only }}
+      lint: ${{ steps.filter.outputs.lint }}
+      spellcheck: ${{ steps.filter.outputs.spellcheck }}
+      image: ${{ steps.filter.outputs.image }}
+      workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -49,84 +60,70 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --quiet origin "${BASE_REF}"
           FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          ONLY=false
-          if [ -n "${FILES}" ]; then
-            OTHER="$(printf '%s\n' "${FILES}" | grep -vE '^(catalog-info\.yaml|renovate\.json)$' || true)"
-            [ -z "${OTHER}" ] && ONLY=true
-          fi
           echo "changed files:"
           printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
-          echo "metadata-only: ${ONLY}"
-          echo "only=${ONLY}" >> "$GITHUB_OUTPUT"
 
-  secrets:
-    name: Scan for secrets
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@dd119a7430da418835d5d6891130b5fc4951976b  # trufflehog-v1.0.4
+          # Sets the output to true when any changed file matches the pattern. No files at all means
+          # something is off (or an empty PR), so run everything.
+          flag() {
+            local name="$1" pattern="$2" value=false
+            if [ -z "${FILES}" ] || printf '%s\n' "${FILES}" | grep -qE "${pattern}"; then
+              value=true
+            fi
+            echo "${name}: ${value}"
+            echo "${name}=${value}" >> "$GITHUB_OUTPUT"
+          }
+          flag lint '^(.*\.py$|\.pre-commit-config\.yaml$|\.github/)'
+          flag spellcheck '^(templates/|\.spellcheck/|\.github/)'
+          flag image '^(Dockerfile$|requirements\.txt$|app\.py$|startup\.sh$|templates/|staticfiles/|smoke/)'
+          flag workflows '^\.github/'
 
-  pre-commit:
-    name: pre-commit
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/pre-commit.yml@932945598281d1716c7cdca47df80747711eafb0  # pre-commit-v1.0.1
-
-  spellcheck:
-    name: Spellcheck
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/spellcheck.yml@dce9b8ab971eefb58e7894d85180d76ffe684393  # spellcheck-v1.1.0
-    with:
-      container_image: iad.ocir.io/tnoff/ci-base-images:spellcheck
-      name: html
-
-  # Reimplements .image-build-rules' `changes:` block: only rebuild when
-  # something baked into the image changed. Doc-only, renovate.json and
-  # workflow-pin PRs skip the build, exactly as on GitLab.
+  # Secret scan, pre-commit and workflow contracts in one job (composite actions, so one runner and one checkout).
   #
-  # Done with git rather than a path-filter action to avoid another pinned
-  # dependency for ~10 lines of shell. A workflow-level `paths:` filter would
-  # be wrong: it would gate the secret scan and spellcheck too.
-  changes:
-    name: Detect image-input changes
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
+  # The scan always runs. pre-commit runs when a file its hooks look at changed. The contracts check runs when a
+  # workflow changed: it catches a `uses:` whose inputs or secrets no longer match the pinned callee. That mismatch
+  # fails the calling workflow at STARTUP -- no job is created, no check reports, and no `workflow_run` event fires
+  # -- so neither the checks list nor notify-failure.yml can see it. It is how one upstream secret rename left
+  # `Release` dead in nine repos for five days in September 2026.
+  #
+  # pre-commit runs bandit over the Python files (the tests are excluded in .pre-commit-config.yaml).
+  checks:
+    name: Secrets, pre-commit and workflow contracts
+    needs: changes
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-    outputs:
-      image: ${{ steps.filter.outputs.image }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Filter
-        id: filter
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          git fetch --no-tags --quiet origin "${BASE_REF}"
-          MATCH=false
-          while IFS= read -r f; do
-            [ -n "$f" ] || continue
-            case "$f" in
-              Dockerfile|requirements.txt|app.py|startup.sh|templates/*|staticfiles/*|smoke/*)
-                MATCH=true; break ;;
-            esac
-          done <<< "$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          echo "image inputs changed: ${MATCH}"
-          echo "image=${MATCH}" >> "$GITHUB_OUTPUT"
+      - name: Scan for secrets
+        uses: tnoff/github-workflows/actions/trufflehog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-trufflehog-v1.0.0
 
-  # GitLab ran the build and the image scan as two jobs, shipping the image
-  # between them as a tarball through an object-storage bucket.
-  # docker-build-check does both in one job, so the bucket, the upload and the
-  # download are gone.
+      - name: Pre-commit
+        if: needs.changes.outputs.lint == 'true'
+        uses: tnoff/github-workflows/actions/pre-commit@73ae0b68c09a87e2aebb27b8233602b3fbf289df  # action-pre-commit-v1.0.0
+
+      - name: Check workflow contracts
+        if: needs.changes.outputs.workflows == 'true'
+        uses: tnoff/github-workflows/actions/check-workflow-contracts@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-check-workflow-contracts-v1.0.0
+
+  # The pages are rendered HTML, so the spell checker runs in the prebuilt ci-base-images:spellcheck container (the
+  # reusable workflow needs `container:`, which a composite step cannot give).
+  spellcheck:
+    name: Spellcheck
+    needs: changes
+    if: needs.changes.outputs.spellcheck == 'true'
+    uses: tnoff/github-workflows/.github/workflows/spellcheck.yml@dce9b8ab971eefb58e7894d85180d76ffe684393  # spellcheck-v1.1.0
+    with:
+      container_image: iad.ocir.io/tnoff/ci-base-images:spellcheck
+      name: html
+
+  # Builds the Dockerfile and scans the result (docker-build-check does both in one job; it needs a Docker daemon, so
+  # it stays a reusable-workflow call). Pushing happens in cd.yml, on a merge that bumps VERSION.
   #
-  # NOTE: conditional, so it must never be added to required_status_checks --
-  # a required check that skips blocks the merge.
+  # NOTE: conditional, so it must never be added to required_status_checks -- a required check that skips blocks
+  # the merge. `CI result` covers it.
   build:
     name: Build and scan image
     needs: changes
@@ -135,6 +132,8 @@ jobs:
 
   bump-version:
     name: Bump version
+    # The dev- prefix comes from this repo's renovate.json and is load-bearing: it is what decides whether an
+    # update bumps VERSION, writes a changelog fragment, and therefore cuts a release.
     if: startsWith(github.head_ref, 'renovate/dev-')
     permissions:
       contents: write
@@ -145,59 +144,33 @@ jobs:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
       app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
-  # Catches a `uses:` whose inputs or secrets no longer match the pinned callee.
-  # That mismatch fails the calling workflow at STARTUP -- no job is created, no
-  # check reports, and no `workflow_run` event fires -- so neither this checks
-  # list nor notify-failure.yml can see it. It is how one upstream secret rename
-  # left `Release` dead in nine repos for five days in September 2026.
-  contracts:
-    name: Workflow contracts
-    needs: metadata
-    if: needs.metadata.outputs.only != 'true'
-    uses: tnoff/github-workflows/.github/workflows/check-workflow-contracts.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # check-workflow-contracts-v1.0.0
-
   result:
     name: CI result
     # The stable name for the branch ruleset to require.
     #
-    # Requiring the individual jobs by name does not gate anything: GitHub
-    # scores a `skipped` required check as SUCCESS, and every shared workflow
-    # here carries an `allow_fork_prs` gate that can skip its only job.
+    # Requiring the individual jobs by name does not gate anything: GitHub scores a `skipped` required check as
+    # SUCCESS.
     #
-    # The image build is conditional on `changes`, so it is `skipped` on a
-    # PR that touches no image input -- correct, and why skipped passes below.
-    # It is also why the build legs must never be required by name: they
-    # would pass vacuously.
-    #
-    # This job always runs and its name never changes, so the ruleset requires
-    # exactly one context and the jobs underneath stay free to change.
+    # This job always runs and its name never changes, so the ruleset requires exactly one context and the
+    # jobs underneath stay free to change.
     if: always()
-    needs: [secrets, pre-commit, spellcheck, changes, build, contracts, metadata]
+    needs: [changes, checks, spellcheck, build]
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
     steps:
       - name: Summarise
         run: |
-          echo "secrets:    ${{ needs.secrets.result }}"
-          echo "metadata:  ${{ needs.metadata.result }}"
-          echo "pre-commit: ${{ needs['pre-commit'].result }}"
-          echo "spellcheck: ${{ needs.spellcheck.result }}"
           echo "changes:    ${{ needs.changes.result }}"
+          echo "checks:     ${{ needs.checks.result }}"
+          echo "spellcheck: ${{ needs.spellcheck.result }}"
           echo "build:      ${{ needs.build.result }}"
-          echo "contracts:  ${{ needs.contracts.result }}"
 
       - name: Fail if any job failed
-        # `skipped` is deliberately allowed: with allow_fork_prs false a fork
-        # PR skips the cascade, which is the intended outcome, not a failure.
+        # `skipped` is deliberately allowed: a PR that touches no image input skips the image build, and a PR that touches no page skips the spell check, which is the intended outcome.
         if: >-
-          needs.secrets.result == 'failure' || needs.secrets.result == 'cancelled' ||
-          needs['pre-commit'].result == 'failure' || needs['pre-commit'].result == 'cancelled' ||
-          needs.spellcheck.result == 'failure' || needs.spellcheck.result == 'cancelled' ||
           needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
-          needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
-          needs.contracts.result == 'failure' || needs.contracts.result == 'cancelled' ||
-          needs.metadata.result == 'failure' || needs.metadata.result == 'cancelled'
+          needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
+          needs.spellcheck.result == 'failure' || needs.spellcheck.result == 'cancelled' ||
+          needs.build.result == 'failure' || needs.build.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1

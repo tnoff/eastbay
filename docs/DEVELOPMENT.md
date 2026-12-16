@@ -95,29 +95,39 @@ workers on port 8000.
 
 ## CI / release
 
-CI is GitHub Actions, calling reusable workflows from
-`tnoff/github-workflows` (pinned by SHA):
+CI is GitHub Actions. Three files in `.github/workflows/` carry the pipeline, plus the public smoke probe and the
+fleet failure notifier. Shared logic comes from `tnoff/github-workflows`, SHA-pinned and kept current by Renovate.
 
-- `ci.yml` (PRs): `trufflehog.yml` (secret scan), `pre-commit.yml`
-  (bandit), `spellcheck.yml`, `docker-build-check.yml` (image build +
-  image secret scan, only when image-input files changed),
-  `bump-version.yml` (on `renovate/dev-*` PRs),
-  `check-workflow-contracts.yml`. The `CI result` job aggregates them and is
-  the one required check.
-- `smoke-public.yml` (every 15 minutes, dispatched from the cluster; its `schedule:` is a backup): runs
-  `smoke/site_smoke.py` against https://eastbaymassageandlymph.com from a GitHub runner, checks the
-  certificate, and posts to `#smoke-tests` on failure. See the Smoke test section of [README.md](README.md).
-- `release.yml` (push to `main`): `assemble-changelog.yml`, `tag.yml`,
-  `docker-push-oidc.yml` (only when image-input files changed; logs in with the job's
-  GitHub OIDC identity, no stored OCIR credential), then
-  `trigger-bump-dispatch.yml`, which sends a `repository_dispatch` to
-  docker-apps to open the image-pin bump PR.
-- `scheduled.yml`: `renovate.yml`, `branch-cleanup.yml`
-- `notify-failure.yml`: `discord-notify.yml`
-- `techdocs-publish.yml`: publishes this site to Backstage TechDocs when
-  `docs/**`, `mkdocs.yml` or `catalog-info.yaml` change.
+**`ci.yml`** runs on pull requests. `CI result` is the one context the branch ruleset requires.
 
-There is no test execution or coverage gate in CI; `test_app.py` only runs
-locally (see [Tests](#tests)).
+| Job | What it does |
+|---|---|
+| `Detect what changed` | Decides which of the others a PR needs, from the files it changes (an allow-list) |
+| `Secrets, pre-commit and workflow contracts` | Secret scan (always), pre-commit (bandit; when `*.py` or the pre-commit config changed), the workflow contracts check (when `.github/` changed) |
+| `Spellcheck` | `spellcheck.yml` in the prebuilt `ci-base-images:spellcheck` container, over the rendered pages. Only when `templates/` changed |
+| `Build and scan image` | `docker-build-check.yml`: builds the Dockerfile and scans the image. Only when `Dockerfile`, `requirements.txt`, `app.py`, `startup.sh`, `templates/`, `staticfiles/` or `smoke/` changed. Pushes nothing |
+| `Bump version` | On `renovate/dev-*` PRs: bumps `VERSION` and writes a changelog fragment |
 
-`VERSION` at the repo root is the single source of truth for tagging.
+**`cd.yml`** runs on every push to `main`, and one run does what that push needs:
+
+* `Release` mirrors the repo to its GitLab copy on every push. When `VERSION` changed it also folds the changelog
+  fragments, tags the commit and creates the GitHub release, all in the one run.
+* `Push image` and `Trigger docker-apps bump` run only when `VERSION` changed **and** an image input changed
+  (`Dockerfile`, `requirements.txt`, `app.py`, `startup.sh`, `templates/`, `staticfiles/` or `smoke/`): they build and push the image to OCIR (logging in with a short-lived token from the job's GitHub OIDC
+  identity), then send `repository_dispatch` (`bump_source: eastbay`) to `docker-apps`, whose `bump-image-pin.yml` opens
+  the PR that bumps the pin. So an image change that does not bump `VERSION` ships nothing until the next bump.
+* `Publish TechDocs` publishes this site to Backstage when `docs/`, `mkdocs.yml`, `catalog-info.yaml` or the root
+  README changed.
+
+**`scheduled.yml`** runs weekly, and by hand from the Actions tab: Renovate and stale-branch pruning. A manual run
+does Renovate only, unless you tick branch cleanup.
+
+**`smoke-public.yml`** runs `smoke/site_smoke.py` against https://eastbaymassageandlymph.com every 15 minutes from a GitHub runner (dispatched from the cluster; its `schedule:` is a backup), checks the certificate, and posts to `#smoke-tests` on failure. See the Smoke test section of [README.md](README.md). It is deliberately its own file.
+
+Renovate's code updates go on `renovate/dev-` branches, which bump `VERSION`. Everything that is not code (action and
+workflow pins, pre-commit hooks) is one grouped `ci tooling` PR with no bump, so it never releases.
+
+`VERSION` is the single source of truth: bump it and add a changelog fragment, and CI tags the commit and pushes the
+new image. Don't tag manually.
+
+There is no test execution or coverage gate in CI; `test_app.py` only runs locally (see [Tests](#tests)).
