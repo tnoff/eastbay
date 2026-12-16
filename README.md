@@ -103,7 +103,7 @@ look in front of the site (DNS, the load balancer, the ingress, the certificate)
 
 The Kubernetes manifests live in
 [`tnoff/docker-apps/apps/eastbaymassage/`](https://github.com/tnoff/docker-apps/tree/main/apps/eastbaymassage).
-On each merge to `main` that touches an image input, CI pushes the image
+On each merge to `main` that bumps `VERSION` and touches an image input, CD pushes the image
 to OCIR with a short-SHA tag and sends a `repository_dispatch`
 (`bump_source: eastbay`) to docker-apps, whose `bump-image-pin.yml` opens
 the PR that bumps the pinned tag.
