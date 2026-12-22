@@ -13,6 +13,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
 
+from opentelemetry.trace import SpanKind, StatusCode
+
 from app import app, ContactForm, rename_unrouted_span
 
 class FlaskAppTestCase(unittest.TestCase):
@@ -447,3 +449,90 @@ class LoggingTestCase(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SmtpSpanTestCase(unittest.TestCase):
+    """The SMTP exchange is its own CLIENT span, and a failed send marks the request's span ERROR.
+
+    Spans come from the real tracer provider, as in UnroutedSpanNamingTestCase.
+    """
+
+    SECRET_ADDRESS = 'visitor-private@example.net'
+
+    @classmethod
+    def setUpClass(cls):
+        cls.exporter = InMemorySpanExporter()
+        trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(cls.exporter))
+
+    def setUp(self):
+        app.config['TESTING'] = True
+        app.config['WTF_CSRF_ENABLED'] = False
+        app.config['EMAIL_ENABLED'] = True
+        app.config['EMAIL_HOST_PASSWORD'] = 'test_password'
+        app.config['SMOKE_TEST_EMAIL'] = None
+        self.client = app.test_client()
+        self.exporter.clear()
+
+    def tearDown(self):
+        app.config['EMAIL_ENABLED'] = False
+
+    def _submit(self):
+        return self.client.post('/send_message/', data={
+            'name': 'Test User', 'email': self.SECRET_ADDRESS, 'phone_number': '',
+            'message': 'A private message'})
+
+    def _spans(self):
+        spans = self.exporter.get_finished_spans()
+        smtp = [s for s in spans if s.name == 'eastbay.smtp.send']
+        server = [s for s in spans if s.kind == SpanKind.SERVER]
+        self.assertEqual(len(smtp), 1, [s.name for s in spans])
+        self.assertEqual(len(server), 1, [s.name for s in spans])
+        return smtp[0], server[0]
+
+    @patch('app.smtplib.SMTP')
+    def test_a_sent_email_is_a_client_span_with_the_server_and_nothing_personal(self, mock_smtp):
+        mock_smtp.return_value.__enter__.return_value = MagicMock()
+        response = self._submit()
+        self.assertEqual(response.status_code, 302)
+        smtp, server = self._spans()
+        self.assertEqual(smtp.kind, SpanKind.CLIENT)
+        self.assertEqual(smtp.status.status_code, StatusCode.UNSET)
+        self.assertEqual(smtp.attributes['server.address'], app.config['EMAIL_HOST'])
+        self.assertEqual(smtp.attributes['server.port'], app.config['EMAIL_PORT'])
+        self.assertEqual(smtp.parent.span_id, server.context.span_id)
+        self.assertNotEqual(server.status.status_code, StatusCode.ERROR)
+
+    @patch('app.smtplib.SMTP')
+    def test_a_failed_send_errors_both_spans_without_recording_the_exception_text(self, mock_smtp):
+        # smtplib's own messages can name the recipient, which must not reach the span
+        mock_server = MagicMock()
+        mock_server.send_message.side_effect = RuntimeError(f'refused {self.SECRET_ADDRESS}')
+        mock_smtp.return_value.__enter__.return_value = mock_server
+        response = self._submit()
+        # The form is shown again on a 200, not redirected to the success page
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(b'Message Successfully Sent', response.data)
+        smtp, server = self._spans()
+        self.assertEqual(smtp.status.status_code, StatusCode.ERROR)
+        self.assertEqual(smtp.attributes['error.type'], 'RuntimeError')
+        self.assertEqual(server.status.status_code, StatusCode.ERROR)
+        self.assertEqual(len(smtp.events), 0)
+        self.assertNotIn(self.SECRET_ADDRESS, repr(smtp.attributes) + repr(smtp.status) + repr(server.attributes))
+
+    @patch('app.smtplib.SMTP')
+    def test_a_connection_failure_is_caught_by_the_same_span(self, mock_smtp):
+        mock_smtp.side_effect = ConnectionRefusedError('no route')
+        self._submit()
+        smtp, _ = self._spans()
+        self.assertEqual(smtp.status.status_code, StatusCode.ERROR)
+        self.assertEqual(smtp.attributes['error.type'], 'ConnectionRefusedError')
+
+    @patch('app.smtplib.SMTP')
+    def test_no_smtp_span_when_email_is_off_or_the_smoke_address_is_used(self, mock_smtp):
+        app.config['EMAIL_ENABLED'] = False
+        self._submit()
+        app.config['EMAIL_ENABLED'] = True
+        app.config['SMOKE_TEST_EMAIL'] = self.SECRET_ADDRESS
+        self._submit()
+        mock_smtp.assert_not_called()
+        self.assertEqual([s for s in self.exporter.get_finished_spans() if s.name == 'eastbay.smtp.send'], [])

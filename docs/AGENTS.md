@@ -100,6 +100,18 @@ exactly that.
 To exclude another path, add it to the same comma-separated string —
 don't call `instrument_app` twice.
 
+### The SMTP send is its own CLIENT span (`eastbay.smtp.send`)
+
+`send_email` wraps the SMTP exchange (connect, starttls, login, send) in a CLIENT span, so a slow or refusing mail
+server is visible instead of hiding inside a successful request. On failure the span is ERROR with `error.type` set
+to the exception's class, and the request's server span is marked ERROR too: the visitor gets the form back on a 200,
+so without that the request would read as a success.
+
+Two things are deliberate. The span carries only `server.address` and `server.port`, never the sender, recipient or
+message. And the exception is **not** recorded on the span (`record_exception=False`): smtplib's messages can name the
+recipient (`SMTPRecipientsRefused` carries the owner's address) and span events are stored for two weeks. Keep both if
+you touch it. There is no span when email is off or for a smoke submission, because neither reaches SMTP.
+
 ### `phonenumbers` validation, not WTForms
 
 Phone numbers are validated by calling `phonenumbers.parse(..., 'US')`

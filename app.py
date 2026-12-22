@@ -11,6 +11,7 @@ import smtplib
 
 # OpenTelemetry imports
 from opentelemetry import trace
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -127,6 +128,9 @@ def setup_logging(app):
 setup_logging(app)
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
+# A constant: never build a span name from the request (see the unrouted-span rename above for why).
+SMTP_SPAN_NAME = 'eastbay.smtp.send'
 
 # Phone number validator
 def validate_phone(form, field):
@@ -188,10 +192,27 @@ def send_email(name, email, phone_number, message):
         msg['From'] = app.config['EMAIL_HOST_USER']
         msg['To'] = app.config['CONTACT_EMAIL']
 
-        with smtplib.SMTP(app.config['EMAIL_HOST'], app.config['EMAIL_PORT']) as server:
-            server.starttls()
-            server.login(app.config['EMAIL_HOST_USER'], app.config['EMAIL_HOST_PASSWORD'])
-            server.send_message(msg)
+        # A CLIENT span around the SMTP exchange only (connect, starttls, login, send), so a slow or failing mail
+        # server shows up as its own span instead of as a slow, successful request. The attributes are the server's
+        # address and port, never the sender, recipient or message. The exception is NOT recorded on the span:
+        # smtplib's messages can name the recipient (SMTPRecipientsRefused carries the owner's address), and span
+        # events are stored in Tempo for two weeks, so only the exception's class is kept, as error.type.
+        with tracer.start_as_current_span(
+            SMTP_SPAN_NAME,
+            kind=SpanKind.CLIENT,
+            record_exception=False,
+            set_status_on_exception=False,
+            attributes={'server.address': app.config['EMAIL_HOST'], 'server.port': app.config['EMAIL_PORT']},
+        ) as span:
+            try:
+                with smtplib.SMTP(app.config['EMAIL_HOST'], app.config['EMAIL_PORT']) as server:
+                    server.starttls()
+                    server.login(app.config['EMAIL_HOST_USER'], app.config['EMAIL_HOST_PASSWORD'])
+                    server.send_message(msg)
+            except Exception as e:
+                span.set_attribute('error.type', type(e).__name__)
+                span.set_status(Status(StatusCode.ERROR, type(e).__name__))
+                raise
 
         logger.info(f"Email sent successfully from {email}")
     except Exception as e:
@@ -225,6 +246,9 @@ def send_message():
         except Exception as e:
             logger.error(f"Error sending message: {e}")
             form.errors['_general'] = ['Failed to send message. Please try again.']
+            # The visitor is shown a failure on a 200 page, so the request's own span would read as a success.
+            # Mark it ERROR (the collector only sets a status when there is none, so this stays).
+            trace.get_current_span().set_status(Status(StatusCode.ERROR, 'contact form email failed'))
 
     # If validation fails, show form with errors
     return render_template('home.html',
