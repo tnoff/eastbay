@@ -140,6 +140,28 @@ There is no log file. `TestLogging` holds this: if a change makes INFO disappear
 Because INFO now reaches Loki, never log personal data from the contact form above DEBUG; the
 no-password branch of `send_email` logs the contents only in debug mode.
 
+## Observability
+
+`telemetry.yaml` declares every span, logger and route this service emits. It is written by hand: the tests are
+`unittest`, so the pytest plugin that checks the manifest in other repos does not run here, and the live reconcile
+(tnoff/docker-apps#2341) is what catches a drift. **Add to it in the same change that adds a span, a logger or a
+route.** The only span the app names itself is `eastbay.smtp.send`; every other span name comes from the Flask
+instrumentation, and `HTTP <METHOD> <unrouted>` is the constant `rename_unrouted_span` gives a request that matched no
+route.
+
+`observability/` is what Flux applies to Grafana (a folder, one dashboard and two alert rules): the Grafana Operator
+turns it into resources in the `monitoring` namespace. The dashboard and the rules were printed by
+`observability-lint generate-dashboard --kind web` and `generate-rules` and are edited like any file: nothing
+regenerates them. CI runs `observability-lint check .` against `telemetry.yaml` and a `kubectl kustomize` render when
+`observability/` or `telemetry.yaml` changes. Two choices are deliberate:
+
+- The dashboard's "Warnings and errors" panel leaves out one line, the OpenTelemetry Flask instrumentation's
+  `span missing at _start_response(400 ...)` warning. The smoke test posts a form without a CSRF token on purpose
+  every 15 minutes, and that warning was every WARN the site logged. Remove the filter if the instrumentation stops
+  logging it.
+- A request counts as a success below HTTP 500, and the smoke probes are counted as requests (on a quiet site they are
+  most of them).
+
 ## Conventions
 
 - New routes go in `app.py` next to the existing handlers, not in a

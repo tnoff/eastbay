@@ -1,0 +1,71 @@
+# What this service emits, written by hand: the test suite is unittest, so the pytest plugin that writes and
+# checks this file in other repos (tnoff/otel-contract) does not run here. observability-lint reads it to check
+# every query in observability/ against these names, and the live reconcile (tnoff/docker-apps#2341) compares it
+# with what Tempo, Mimir and Loki actually hold. Update it with any change to a span, a logger or a route.
+service: eastbay
+source: manual
+spans:
+  # SERVER spans from the Flask instrumentation, named "<METHOD> <route template>". A request that matches no
+  # route is renamed to "HTTP <METHOD> <unrouted>" in app.py (rename_unrouted_span), so scanner traffic cannot make
+  # the span name, and the span-metrics series, unbounded. The raw path is kept as http.unrouted_target.
+  # /health is not traced (EXCLUDED_URLS).
+  "GET /":
+    kind: server
+    description: The home page, including the contact form.
+  "HEAD /":
+    kind: server
+    description: The home page, requested with HEAD (link checkers, uptime tools).
+  "OPTIONS /":
+    kind: server
+    description: The home page, requested with OPTIONS.
+  "POST /send_message/":
+    kind: server
+    description: The contact form submission. Marked ERROR when the email could not be sent, although the response is a 200.
+  "GET /message_successful/":
+    kind: server
+    description: The page a visitor lands on after a submission was accepted.
+  "GET /static/<path:filename>":
+    kind: server
+    description: Any static file (CSS, JavaScript, images). The route template, never the file name.
+  "HTTP GET <unrouted>":
+    kind: server
+    description: A GET that matched no route (a 404). Mostly scanners.
+    attributes:
+      http.unrouted_target:
+        unbounded: the path that was requested; a span attribute only, never a span-metrics dimension
+  "HTTP POST <unrouted>":
+    kind: server
+    description: A POST that matched no route. Mostly scanners.
+    attributes:
+      http.unrouted_target:
+        unbounded: the path that was requested; a span attribute only, never a span-metrics dimension
+  "HTTP HEAD <unrouted>":
+    kind: server
+    description: A HEAD that matched no route. Mostly scanners.
+    attributes:
+      http.unrouted_target:
+        unbounded: the path that was requested; a span attribute only, never a span-metrics dimension
+  eastbay.smtp.send:
+    kind: client
+    description: The SMTP exchange that emails a contact form submission (connect, starttls, login, send). ERROR on any
+      failure, with the exception's class as error.type. Not emitted when email is off or for a smoke submission.
+    attributes:
+      server.address:
+        bounded_by: EMAIL_HOST, one mail server
+        max_values: 1
+      server.port:
+        bounded_by: EMAIL_PORT, one port
+        max_values: 1
+      error.type:
+        bounded_by: exception classes smtplib and the socket layer raise
+        max_values: 20
+logs:
+  app:
+    levels: [DEBUG, INFO, WARNING, ERROR]
+    fields: {}
+  flask_wtf.csrf:
+    levels: [INFO]
+    fields: {}
+  opentelemetry.instrumentation.flask:
+    levels: [WARNING]
+    fields: {}

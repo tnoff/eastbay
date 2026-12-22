@@ -1,0 +1,6 @@
+# Read by observability-lint (tnoff/observability-lint). The collector in tnoff/docker-apps turns spans into
+# traces_span_metrics_* series; this repo declares that so the lint checks the rules and panels here against it.
+# http_status_code is one of the collector's configured span-metrics dimensions.
+span_metrics:
+  enabled: true
+  extra_labels: [http_status_code]
