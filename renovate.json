@@ -4,5 +4,12 @@
     "github>tnoff/github-workflows//renovate/default-github",
     "github>tnoff/github-workflows//renovate/python"
   ],
-  "enabledManagers": ["github-actions", "pep621", "dockerfile", "custom.regex"]
+  "enabledManagers": ["github-actions", "pep621", "pip_requirements", "dockerfile", "custom.regex"],
+  "packageRules": [
+    {
+      "description": "The dependencies live in requirements.txt (no pyproject.toml), so pip_requirements is what reads them. It was missing from enabledManagers: Dependabot handled this file until 2026-04-24, and nothing has bumped it since the move to Renovate. The shared python preset gives the dev- prefix to pep621 and dockerfile only, so without this rule a bump would merge without a version bump or a release, and the image would never carry it.",
+      "matchManagers": ["pip_requirements"],
+      "additionalBranchPrefix": "dev-"
+    }
+  ]
 }

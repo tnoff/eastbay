@@ -5,6 +5,36 @@ All notable changes to the Eastbay website will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.11] - 2026-12-22
+
+### Changed
+
+- Bumped phonenumbers to v9.0.46
+
+## [0.0.10] - 2026-12-22
+
+### Changed
+
+- Bumped email-validator to v2.4.0
+
+## [0.0.9] - 2026-12-22
+
+### Changed
+
+- Bumped opentelemetry-sdk to v1.46.2
+
+## [0.0.8] - 2026-12-22
+
+### Changed
+
+- Bumped wtforms to v3.3.2
+
+## [0.0.7] - 2026-12-22
+
+### Changed
+
+- Bumped gunicorn to v27
+
 ## [0.0.6] - 2026-12-22
 
 ### Changed
