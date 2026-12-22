@@ -1,7 +1,7 @@
 {
   "uid": "eastbay",
   "title": "East Bay Website",
-  "description": "Requests, errors and the contact form's email send for the East Bay website. No auto-refresh; the range defaults to 7 days because the site serves few requests an hour.",
+  "description": "Requests, errors and the contact form's email send for the East Bay website, plus the requests ingress-nginx saw for it (the Edge row). No auto-refresh; the range defaults to 7 days because the site serves few requests an hour.",
   "tags": [
     "eastbay"
   ],
@@ -629,6 +629,386 @@
       "id": 10
     },
     {
+      "type": "row",
+      "title": "Edge (ingress-nginx)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 13
+    },
+    {
+      "type": "stat",
+      "title": "Edge success rate",
+      "description": "Share of requests ingress-nginx served for the East Bay host that did not end in a 5xx over the selected range. Unlike the request panels above, this includes requests that failed before reaching a pod (a 502 or 503 while the deployment rolls), which the app never sees. Public traffic only: the in-cluster smoke runs bypass the ingress.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0,
+          "max": 1,
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.95
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\", http_status_code!~\"5..\"}[$__range])) / sum(increase(traces_span_metrics_calls{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\"}[$__range]))",
+          "legendFormat": "success rate"
+        }
+      ],
+      "id": 14
+    },
+    {
+      "type": "stat",
+      "title": "Edge requests",
+      "description": "Requests ingress-nginx routed to East Bay over the selected range (span name `ingress eastbay`, set by the collector from the request's host).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 31,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\"}[$__range]))",
+          "legendFormat": "requests"
+        }
+      ],
+      "id": 15
+    },
+    {
+      "type": "stat",
+      "title": "Edge 5xx",
+      "description": "Requests ingress-nginx answered with a 5xx for the East Bay host over the selected range: the app failing, or no healthy pod behind the Service.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum(increase(traces_span_metrics_calls{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\", http_status_code=~\"5..\"}[$__range])) or vector(0)",
+          "legendFormat": "errors"
+        }
+      ],
+      "id": 16
+    },
+    {
+      "type": "stat",
+      "title": "Edge duration p95",
+      "description": "p95 of the request duration as ingress-nginx saw it, in milliseconds: the app's time plus the proxy hop. The duration buckets stop at 15 s.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 31,
+        "w": 6,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.95, sum by (le) (increase(traces_span_metrics_duration_bucket{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\"}[$__range])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "id": 17
+    },
+    {
+      "type": "timeseries",
+      "title": "Edge requests by status",
+      "description": "Requests per hour by HTTP status code at ingress-nginx, for the East Bay host.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "sum by (http_status_code) (increase(traces_span_metrics_calls{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\"}[1h]))",
+          "legendFormat": "{{http_status_code}}"
+        }
+      ],
+      "id": 18
+    },
+    {
+      "type": "timeseries",
+      "title": "Edge duration (p50 / p95)",
+      "description": "From span metrics, in milliseconds, over 1 hour windows, as ingress-nginx saw it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 37,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "auto",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.5, sum by (le) (increase(traces_span_metrics_duration_bucket{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\"}[1h])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "mimir"
+          },
+          "editorMode": "code",
+          "range": true,
+          "expr": "histogram_quantile(0.95, sum by (le) (increase(traces_span_metrics_duration_bucket{service_name=\"ingress-nginx\", span_name=\"ingress eastbay\"}[1h])))",
+          "legendFormat": "p95"
+        }
+      ],
+      "id": 19
+    },
+    {
       "type": "table",
       "title": "Error Spans",
       "description": "Spans from East Bay Website that ended in error (Tempo).",
@@ -638,7 +1018,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 45,
         "w": 12,
         "h": 9
       },
@@ -672,7 +1052,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 30,
+        "y": 45,
         "w": 12,
         "h": 9
       },

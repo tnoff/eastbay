@@ -161,6 +161,12 @@ regenerates them. CI runs `observability-lint check .` against `telemetry.yaml` 
   logging it.
 - A request counts as a success below HTTP 500, and the smoke probes are counted as requests (on a quiet site they are
   most of them).
+- The "Edge (ingress-nginx)" row is not the app's own telemetry: it reads what ingress-nginx saw for this site, which
+  includes requests that failed before reaching a pod (a 502 or 503 while the deployment rolls) and so never reach the
+  panels above. The collector names each ingress server span `ingress <app>` from the request's host
+  (tnoff/docker-apps `monitoring/collector/config.yaml`), so the span is `ingress eastbay`; that name is declared under
+  `external_spans` in `observability/lint.yaml` so the lint checks it. It counts public traffic only: the in-cluster smoke
+  runs bypass the ingress. If the site's host changes, change both the collector rule and the declaration.
 
 ## Conventions
 
