@@ -38,6 +38,7 @@ import urllib.parse
 import urllib.request
 
 SMOKE_HEADER = 'X-Smoke-Test-Email'
+SMOKE_USER_AGENT = 'tnoff-smoke/eastbay'
 TITLE = 'East Bay Massage and Lymph Drainage'
 
 
@@ -66,7 +67,11 @@ class Smoke:
 
     @staticmethod
     def _opener(jar):
-        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+        # Say so in the user agent: the collector tags spans from `tnoff-smoke/*` as traffic=smoke, which
+        # is how probes are told apart from visitors in Tempo (the default Python-urllib is shared with bots).
+        opener.addheaders = [('User-Agent', SMOKE_USER_AGENT)]
+        return opener
 
     def ok(self, message):
         self.passed += 1
