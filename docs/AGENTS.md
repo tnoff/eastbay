@@ -73,6 +73,8 @@ every 15 minutes; the header is what stops it when the setting is simply not dep
 The smoke test also runs from the image in docker-apps (stdlib only, no pip) and from
 `smoke-public.yml`, so `smoke/site_smoke.py` must stay standard library only. `smoke/` is in the
 image-input filter in `ci.yml` and `cd.yml` (kept identical): a script change builds a new image once `VERSION` is bumped.
+Every request carries the user agent `tnoff-smoke/eastbay`; the collector tags those server spans `traffic=smoke` (a span
+attribute in Tempo, not a metric label), so probes can be told apart from visitors. Keep that user agent.
 A missing CSRF token is a 400 from Flask-WTF, not the 403 the app's own handler returns.
 
 ### OTel is unconditional

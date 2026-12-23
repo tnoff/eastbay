@@ -17,6 +17,7 @@ os.environ.setdefault('CONTACT_EMAIL', 'test@example.com')
 os.environ.setdefault('CONTACT_NUMBER', '555-555-5555')
 os.environ.setdefault('EMAIL_HOST_USER', 'test@example.com')
 
+from flask import request
 from werkzeug.serving import make_server
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'smoke'))
@@ -56,6 +57,24 @@ class SmokeAgainstLocalServer(unittest.TestCase):
     def tearDown(self):
         app.config['SMOKE_TEST_EMAIL'] = None
         app.config['EMAIL_ENABLED'] = False
+
+    @patch('app.smtplib.SMTP')
+    def test_every_request_says_it_is_a_smoke_test(self, _mock_smtp):
+        """The collector tags spans from `tnoff-smoke/*` traffic=smoke; the default Python-urllib is shared with bots."""
+        agents = []
+
+        def record():
+            agents.append(request.headers.get('User-Agent'))
+
+        hooks = app.before_request_funcs.setdefault(None, [])
+        hooks.append(record)
+        try:
+            code, out = run_smoke(self.base)
+        finally:
+            hooks.remove(record)
+        self.assertEqual(code, 0, out)
+        self.assertGreater(len(agents), 5)
+        self.assertEqual(set(agents), {'tnoff-smoke/eastbay'})
 
     @patch('app.smtplib.SMTP')
     def test_healthy_app_passes_and_sends_nothing(self, mock_smtp):
