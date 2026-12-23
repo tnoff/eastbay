@@ -41,6 +41,8 @@ spec:
       notificationSettings:
         receiver: Discord
       annotations:
+        __dashboardUid__: eastbay
+        __panelId__: "1"
         summary: East Bay Website spans are failing
         description: 'Fewer than 99% of East Bay Website''s spans ended without error over the last 30m. Check the Error Spans and Warnings and errors
           panels on its dashboard, or in Tempo: {resource.service.name="eastbay" && status=error}. A service that stopped running is its stale or
@@ -95,6 +97,8 @@ spec:
       notificationSettings:
         receiver: Discord
       annotations:
+        __dashboardUid__: eastbay
+        __panelId__: "5"
         summary: East Bay Website has emitted no spans
         description: 'No span from eastbay reached the span metrics in the last 1h; it runs continuously, and is probed by its smoke tests every 15
           minutes. Either it is not running, or it runs and its telemetry is not arriving: check the pod''s logs, the collector and its dashboard.
@@ -149,6 +153,8 @@ spec:
       notificationSettings:
         receiver: Discord
       annotations:
+        __dashboardUid__: eastbay
+        __panelId__: "7"
         summary: East Bay Website is slow
         description: 'The p95 duration of East Bay Website''s requests (SERVER spans) was over 1s for the last 30m (the collector''s duration buckets
           stop at 15s, so this is the slowest it can read). Check the duration panels on its dashboard, then slow spans in Tempo: {resource.service.name="eastbay"
