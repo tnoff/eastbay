@@ -149,7 +149,7 @@ route.** The only span the app names itself is `eastbay.smtp.send`; every other 
 instrumentation, and `HTTP <METHOD> <unrouted>` is the constant `rename_unrouted_span` gives a request that matched no
 route.
 
-`observability/` is what Flux applies to Grafana (a folder, one dashboard and two alert rules): the Grafana Operator
+`observability/` is what Flux applies to Grafana (a folder, one dashboard and three alert rules: span success, spans absent and latency): the Grafana Operator
 turns it into resources in the `monitoring` namespace. The dashboard and the rules were printed by
 `observability-lint generate-dashboard --kind web` and `generate-rules` and are edited like any file: nothing
 regenerates them. CI runs `observability-lint check .` against `telemetry.yaml` and a `kubectl kustomize` render when
