@@ -19,6 +19,13 @@
 # dozen requests in 30 minutes, the first slow requests after a deploy would otherwise decide p95 (two of 35 did, on
 # 2026-12-23). A site that stopped is spans-absent's job.
 #
+# eastbay-smtp-send-failed fires on a single failed contact-form email: any eastbay.smtp.send span that ended in ERROR.
+# The visitor is told the message was sent either way, so this alert is the only way anyone learns a message was lost.
+# It reads the error series of the span metrics with max_over_time, not increase: the series first appears at the first
+# error, and increase() of a counter that starts at 1 is 0. The series lives for the collector's 30 minutes of expiry
+# after the last error, so the alert stays up that long and then resolves on its own. The span is not emitted for a
+# smoke submission or when email is off.
+#
 # The uids are new on purpose (<repo>-<name>).
 apiVersion: grafana.integreatly.org/v1beta1
 kind: GrafanaAlertRuleGroup
@@ -193,6 +200,62 @@ spec:
               type: gt
               params:
               - 1000
+            operator:
+              type: and
+            query:
+              params:
+              - C
+            reducer:
+              type: last
+              params: []
+            type: query
+    - uid: eastbay-smtp-send-failed
+      title: East Bay Contact Email Failed
+      condition: C
+      for: 0s
+      noDataState: OK
+      execErrState: KeepLast
+      notificationSettings:
+        receiver: Discord
+      annotations:
+        __dashboardUid__: eastbay
+        __panelId__: "9"
+        summary: East Bay Website failed to send a contact-form email
+        description: 'At least one eastbay.smtp.send span ended in error in the last 30m, so a visitor''s message was not delivered (the site still told
+          them it was sent). Find it in Tempo: {resource.service.name="eastbay" && name="eastbay.smtp.send" && status=error}; error.type is the
+          exception class. Then check the mail server settings and the app''s logs. The alert resolves by itself 30 minutes after the last failure.'
+      data:
+      - refId: A
+        datasourceUid: mimir
+        relativeTimeRange:
+          from: 600
+          to: 0
+        model:
+          refId: A
+          datasource:
+            type: prometheus
+            uid: mimir
+          editorMode: code
+          instant: true
+          range: false
+          expr: sum(max_over_time(traces_span_metrics_calls{service_name="eastbay", span_name="eastbay.smtp.send", status_code="STATUS_CODE_ERROR"}[10m]))
+      - refId: C
+        datasourceUid: __expr__
+        relativeTimeRange:
+          from: 0
+          to: 0
+        model:
+          refId: C
+          type: threshold
+          expression: A
+          datasource:
+            type: __expr__
+            uid: __expr__
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0
             operator:
               type: and
             query:
