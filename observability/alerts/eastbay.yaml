@@ -33,7 +33,7 @@ metadata:
   name: eastbay
 spec:
   name: eastbay
-  folderRef: eastbay
+  folderRef: system-eastbay-massage
   interval: 1m
   instanceSelector:
     matchLabels:
