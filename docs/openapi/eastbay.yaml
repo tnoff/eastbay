@@ -1,0 +1,78 @@
+openapi: 3.0.3
+info:
+  title: eastbay
+  version: 1.0.0
+  description: |
+    The East Bay Massage website: a mostly static page and one contact form that emails the
+    business owner. Written by hand from `app.py`; change them together.
+
+    There is no authentication. The form is protected by CSRF (Flask-WTF): the token comes from
+    the page that renders the form, and a POST without it is rejected.
+servers:
+  - url: https://eastbaymassageandlymph.com
+    description: Public, through ingress-nginx.
+  - url: http://website-svc.eastbay.svc.cluster.local:8000
+    description: In-cluster, used by the smoke tests.
+paths:
+  /:
+    get:
+      summary: The home page, with the contact form
+      responses:
+        '200':
+          description: The page.
+          content:
+            text/html: {schema: {type: string}}
+  /send_message/:
+    post:
+      summary: Submit the contact form
+      description: >-
+        Emails the message to the business owner. A form submitted as the server's `SMOKE_TEST_EMAIL`
+        address is accepted but never emailed; the server announces that address in the
+        `X-Smoke-Test-Email` response header, and the smoke test submits only after it has seen it.
+        If validation fails, or the email cannot be sent, the page is shown again with the errors
+        and the response is still a 200; a failed send marks the request's span as an error.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [name, email, message, csrf_token]
+              properties:
+                name: {type: string, maxLength: 1024}
+                email: {type: string, format: email, maxLength: 1024}
+                phone_number: {type: string, maxLength: 20}
+                message: {type: string}
+                csrf_token: {type: string, description: From the page that rendered the form.}
+      responses:
+        '302':
+          description: Sent. Redirects to `/message_successful/`.
+          headers:
+            Location: {schema: {type: string, example: /message_successful/}}
+        '200':
+          description: Not sent. The home page again, with the form errors shown.
+          content:
+            text/html: {schema: {type: string}}
+        '400':
+          description: A missing or invalid CSRF token.
+  /message_successful/:
+    get:
+      summary: The page shown after a message is sent
+      responses:
+        '200':
+          description: The page.
+          content:
+            text/html: {schema: {type: string}}
+  /health:
+    get:
+      summary: Liveness and readiness probe
+      responses:
+        '200':
+          description: The app is up.
+          content:
+            text/plain: {schema: {type: string, example: OK}}
+components:
+  headers:
+    X-Smoke-Test-Email:
+      description: On every response when the server has a smoke-test address configured. The address it accepts a form for and does not email.
+      schema: {type: string}
