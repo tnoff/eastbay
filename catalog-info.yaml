@@ -59,5 +59,25 @@ spec:
   dependsOn:
     - resource:default/eastbay-cert
     - component:default/github-workflows
+  providesApis:
+    - api:default/eastbay-http
   consumesApis:
     - api:default/image-bump
+---
+# Written by hand from the code, not generated, because the server is small and stable;
+# docs/openapi/eastbay.yaml and the code it describes change together.
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: eastbay-http
+  description: >-
+    The East Bay Massage website: the home page with its contact form, the form submission that
+    emails the owner, the thank-you page and a health probe. CSRF-protected, no other
+    authentication.
+spec:
+  type: openapi
+  owner: group:default/admin
+  lifecycle: production
+  system: eastbay-massage
+  definition:
+    $text: ./docs/openapi/eastbay.yaml
