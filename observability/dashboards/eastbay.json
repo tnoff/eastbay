@@ -1190,7 +1190,7 @@
       "description": "WARN and above from East Bay Website (Loki), without one line: the OpenTelemetry Flask instrumentation warns 'span missing at _start_response(400 ...)' for every request Flask-WTF rejects with a 400, and the smoke test posts a form without a CSRF token on purpose every 15 minutes, so that line was every WARN in the last week (about 1,300). A real 400 from a visitor is left out as well; it is still in Loki.",
       "datasource": {
         "type": "loki",
-        "uid": "P8E80F9AEF21F6940"
+        "uid": "loki"
       },
       "gridPos": {
         "x": 12,
@@ -1208,7 +1208,7 @@
           "refId": "A",
           "datasource": {
             "type": "loki",
-            "uid": "P8E80F9AEF21F6940"
+            "uid": "loki"
           },
           "queryType": "range",
           "expr": "{service_name=\"eastbay\"} | severity_text=~\"WARN|ERROR|FATAL\" != `OpenTelemetry span missing at _start_response(400`"
